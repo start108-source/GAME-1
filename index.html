@@ -90,6 +90,27 @@ const obstacles = [];
 let nextObstacle = 500;   // כמה מרחק עד הסלע הבא
 let hurtTime = 0;         // כמה זמן הרובוט מהבהב אחרי מכה
 
+// ---------- לבבות ----------
+const MAX_HEARTS = 3;
+let hearts = MAX_HEARTS;
+let gameOver = false;
+let gameOverTime = 0;     // כדי שנגיעה בטעות בכפתור הקפיצה לא תתחיל מחדש מיד
+
+function restart() {
+  if (time - gameOverTime < 0.8) return;
+  hearts = MAX_HEARTS;
+  gameOver = false;
+  obstacles.length = 0;
+  nextObstacle = 500;
+  hurtTime = 0;
+  boostLeft = 0;
+  speed = NORMAL_SPEED;
+  robot.x = BASE_X;
+  robot.y = GROUND;
+  robot.vy = 0;
+  robot.onGround = true;
+}
+
 function makeObstacle() {
   const w = 30 + Math.random() * 16;
   const h = 30 + Math.random() * 26;
@@ -124,6 +145,11 @@ function boost() {
 
 // ---------- מקלדת ----------
 window.addEventListener('keydown', function (e) {
+  if (gameOver) {
+    e.preventDefault();
+    restart();
+    return;
+  }
   if (e.code === 'Space') {
     e.preventDefault();
     jump();
@@ -149,6 +175,10 @@ function inside(p, btn) {
 }
 canvas.addEventListener('pointerdown', function (e) {
   e.preventDefault();
+  if (gameOver) {
+    restart();
+    return;
+  }
   if (!isTouch) return;
   const p = toCanvas(e);
   if (inside(p, jumpBtn)) jump();
@@ -158,6 +188,7 @@ canvas.addEventListener('pointerdown', function (e) {
 // ---------- עדכון ----------
 function update(dt) {
   time += dt;
+  if (gameOver) return;
 
   // טורבו
   if (boostLeft > 0) {
@@ -226,6 +257,12 @@ function update(dt) {
     if (rRight > o.x && rLeft < o.x + o.w && robot.y > oTop && rTop < GROUND) {
       o.hit = true;
       hurtTime = 0.5;
+      hearts -= 1;
+      if (hearts <= 0) {
+        hearts = 0;
+        gameOver = true;
+        gameOverTime = time;
+      }
     }
   }
   for (let i = obstacles.length - 1; i >= 0; i--) {
@@ -547,6 +584,53 @@ function drawText() {
   ctx.restore();
 }
 
+function drawHeart(x, y, size, full) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(size / 30, size / 30);
+  ctx.beginPath();
+  ctx.moveTo(0, 8);
+  ctx.bezierCurveTo(0, -4, -16, -6, -16, 6);
+  ctx.bezierCurveTo(-16, 14, -6, 20, 0, 26);
+  ctx.bezierCurveTo(6, 20, 16, 14, 16, 6);
+  ctx.bezierCurveTo(16, -6, 0, -4, 0, 8);
+  ctx.closePath();
+  if (full) {
+    ctx.shadowColor = '#ff3b6b';
+    ctx.shadowBlur = 10;
+    ctx.fillStyle = '#ff3b6b';
+  } else {
+    ctx.fillStyle = 'rgba(255,255,255,0.18)';
+  }
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawHearts() {
+  for (let i = 0; i < MAX_HEARTS; i++) {
+    drawHeart(W - 40 - i * 44, 22, 32, i < hearts);
+  }
+}
+
+function drawGameOver() {
+  if (!gameOver) return;
+  ctx.save();
+  ctx.fillStyle = 'rgba(5,1,15,0.75)';
+  ctx.fillRect(0, 0, W, H);
+  ctx.direction = 'rtl';
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#ffb13b';
+  ctx.font = 'bold 60px Arial';
+  ctx.fillText('נגמרו הלבבות!', W / 2, H / 2 - 30);
+  ctx.fillStyle = '#fff';
+  ctx.font = 'bold 26px Arial';
+  ctx.fillText(isTouch ? 'נגיעה במסך = לשחק שוב' : 'לחיצה או מקש = לשחק שוב', W / 2, H / 2 + 30);
+  ctx.fillStyle = 'rgba(255,255,255,0.6)';
+  ctx.font = '18px Arial';
+  ctx.fillText('גרפיקה ומוזיקה: ערכת הסטודיו של Startup Kid', W / 2, H - 30);
+  ctx.restore();
+}
+
 // ---------- לולאת המשחק ----------
 let last = performance.now();
 function loop(now) {
@@ -559,6 +643,8 @@ function loop(now) {
   drawRobot();
   drawTouchButtons();
   drawText();
+  drawHearts();
+  drawGameOver();
   requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);
