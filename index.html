@@ -85,6 +85,25 @@ for (let i = 0; i < 8; i++) {
 }
 let planetX = 760;
 
+// ---------- מכשולים: סלעי חלל ----------
+const obstacles = [];
+let nextObstacle = 500;   // כמה מרחק עד הסלע הבא
+let hurtTime = 0;         // כמה זמן הרובוט מהבהב אחרי מכה
+
+function makeObstacle() {
+  const w = 30 + Math.random() * 16;
+  const h = 30 + Math.random() * 26;
+  const points = [];
+  const n = 7;
+  for (let i = 0; i <= n; i++) {
+    const px = (i / n) * w;
+    const edge = (i === 0 || i === n);
+    const py = edge ? 0 : h * (0.65 + Math.random() * 0.35);
+    points.push({ x: px, y: py });
+  }
+  obstacles.push({ x: W + 20, w: w, h: h, points: points, hit: false, breakTime: 0 });
+}
+
 // ---------- כפתורי מגע (אייפד) ----------
 const jumpBtn = { x: W - 95, y: H - 95, r: 62 };
 const boostBtn = { x: 95, y: H - 95, r: 62 };
@@ -186,6 +205,74 @@ function update(dt) {
   }
   planetX -= speed * dt * 0.05;
   if (planetX < -150) planetX = W + 150;
+
+  // מכשולים: מופיעים, זזים, ומתנגשים
+  nextObstacle -= speed * dt;
+  if (nextObstacle <= 0) {
+    makeObstacle();
+    nextObstacle = 380 + Math.random() * 380;
+  }
+  if (hurtTime > 0) hurtTime -= dt;
+  const rLeft = robot.x - 18;
+  const rRight = robot.x + 18;
+  const rTop = robot.y - 100;
+  for (const o of obstacles) {
+    o.x -= speed * dt;
+    if (o.hit) {
+      o.breakTime += dt;
+      continue;
+    }
+    const oTop = GROUND - o.h;
+    if (rRight > o.x && rLeft < o.x + o.w && robot.y > oTop && rTop < GROUND) {
+      o.hit = true;
+      hurtTime = 0.5;
+    }
+  }
+  for (let i = obstacles.length - 1; i >= 0; i--) {
+    const o = obstacles[i];
+    if (o.x + o.w < -20 || o.breakTime > 0.4) obstacles.splice(i, 1);
+  }
+}
+
+function drawObstacles() {
+  for (const o of obstacles) {
+    ctx.save();
+    if (o.hit) {
+      // הסלע נשבר לחתיכות
+      const t = o.breakTime / 0.4;
+      ctx.globalAlpha = Math.max(0, 1 - t);
+      ctx.fillStyle = '#8a7fb0';
+      for (let i = 0; i < 5; i++) {
+        const px = o.x + o.w / 2 + (i - 2) * 14 * (1 + t * 3);
+        const py = GROUND - o.h / 2 - Math.sin((i + 1) * 1.3) * 40 * t;
+        ctx.fillRect(px - 5, py - 5, 10, 10);
+      }
+      ctx.restore();
+      continue;
+    }
+    ctx.translate(o.x, GROUND);
+    ctx.fillStyle = '#5b4f80';
+    ctx.strokeStyle = '#2b2245';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    for (const p of o.points) ctx.lineTo(p.x, -p.y);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // קריסטל זוהר על הסלע
+    ctx.shadowColor = '#7df9ff';
+    ctx.shadowBlur = 12;
+    ctx.fillStyle = '#9ff6ff';
+    const top = o.points[Math.floor(o.points.length / 2)];
+    ctx.beginPath();
+    ctx.moveTo(top.x - 5, -top.y + 2);
+    ctx.lineTo(top.x, -top.y - 14);
+    ctx.lineTo(top.x + 5, -top.y + 2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
 }
 
 // ---------- ציור ----------
@@ -281,6 +368,7 @@ function drawRobot() {
   const lean = boostLeft > 0 ? 0.12 : 0;
 
   ctx.save();
+  if (hurtTime > 0 && Math.floor(hurtTime * 20) % 2 === 0) ctx.globalAlpha = 0.35;
   ctx.translate(cx, wheelY);
   ctx.rotate(lean);
   ctx.translate(-cx, -wheelY);
@@ -466,6 +554,7 @@ function loop(now) {
   last = now;
   update(dt);
   drawBackground();
+  drawObstacles();
   drawSpeedLines();
   drawRobot();
   drawTouchButtons();
