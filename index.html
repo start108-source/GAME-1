@@ -98,6 +98,8 @@ let gameOverTime = 0;     // כדי שנגיעה בטעות בכפתור הקפ�
 
 function restart() {
   if (time - gameOverTime < 0.8) return;
+  duckPointers.clear();
+  keyDuck = false;
   hearts = MAX_HEARTS;
   gameOver = false;
   obstacles.length = 0;
@@ -111,7 +113,18 @@ function restart() {
   robot.onGround = true;
 }
 
+// סלע מרחף: צריך להתכופף מתחתיו
+const HIGH_BOTTOM = GROUND - 80;
+const HIGH_TOP = GROUND - 135;
+function makeHighObstacle() {
+  obstacles.push({ x: W + 20, w: 80, h: 0, high: true, hit: false, breakTime: 0 });
+}
+
 function makeObstacle() {
+  if (Math.random() < 0.35) {
+    makeHighObstacle();
+    return;
+  }
   const w = 30 + Math.random() * 16;
   const h = 30 + Math.random() * 26;
   const points = [];
@@ -128,6 +141,14 @@ function makeObstacle() {
 // ---------- כפתורי מגע (אייפד) ----------
 const jumpBtn = { x: W - 95, y: H - 95, r: 62 };
 const boostBtn = { x: 95, y: H - 95, r: 62 };
+const duckBtn = { x: W - 245, y: H - 80, r: 55 };
+
+// ---------- התכופפות ----------
+let keyDuck = false;
+const duckPointers = new Set();
+function isDucking() {
+  return robot.onGround && (keyDuck || duckPointers.size > 0);
+}
 
 // ---------- פעולות ----------
 function jump() {
@@ -158,6 +179,10 @@ window.addEventListener('keydown', function (e) {
     e.preventDefault();
     boost();
   }
+  if (e.code === 'ArrowDown') {
+    e.preventDefault();
+    keyDuck = true;
+  }
 });
 
 // ---------- מגע ועכבר על הכפתורים ----------
@@ -183,6 +208,16 @@ canvas.addEventListener('pointerdown', function (e) {
   const p = toCanvas(e);
   if (inside(p, jumpBtn)) jump();
   if (inside(p, boostBtn)) boost();
+  if (inside(p, duckBtn)) duckPointers.add(e.pointerId);
+});
+function releaseDuck(e) {
+  duckPointers.delete(e.pointerId);
+}
+canvas.addEventListener('pointerup', releaseDuck);
+canvas.addEventListener('pointercancel', releaseDuck);
+canvas.addEventListener('pointerleave', releaseDuck);
+window.addEventListener('keyup', function (e) {
+  if (e.code === 'ArrowDown') keyDuck = false;
 });
 
 // ---------- עדכון ----------
@@ -246,15 +281,16 @@ function update(dt) {
   if (hurtTime > 0) hurtTime -= dt;
   const rLeft = robot.x - 18;
   const rRight = robot.x + 18;
-  const rTop = robot.y - 100;
+  const rTop = robot.y - (isDucking() ? 68 : 100);
   for (const o of obstacles) {
     o.x -= speed * dt;
     if (o.hit) {
       o.breakTime += dt;
       continue;
     }
-    const oTop = GROUND - o.h;
-    if (rRight > o.x && rLeft < o.x + o.w && robot.y > oTop && rTop < GROUND) {
+    const oTop = o.high ? HIGH_TOP : GROUND - o.h;
+    const oBottom = o.high ? HIGH_BOTTOM : GROUND;
+    if (rRight > o.x && rLeft < o.x + o.w && robot.y > oTop && rTop < oBottom) {
       o.hit = true;
       hurtTime = 0.5;
       hearts -= 1;
@@ -281,8 +317,36 @@ function drawObstacles() {
       ctx.fillStyle = '#8a7fb0';
       for (let i = 0; i < 5; i++) {
         const px = o.x + o.w / 2 + (i - 2) * 14 * (1 + t * 3);
-        const py = GROUND - o.h / 2 - Math.sin((i + 1) * 1.3) * 40 * t;
+        const cy = o.high ? (HIGH_TOP + HIGH_BOTTOM) / 2 : GROUND - o.h / 2;
+        const py = cy - Math.sin((i + 1) * 1.3) * 40 * t;
         ctx.fillRect(px - 5, py - 5, 10, 10);
+      }
+      ctx.restore();
+      continue;
+    }
+    if (o.high) {
+      // סלע מרחף עם אורות למטה
+      const cx = o.x + o.w / 2;
+      const cy = (HIGH_TOP + HIGH_BOTTOM) / 2 + Math.sin(time * 3 + o.x * 0.01) * 3;
+      ctx.fillStyle = '#4a3f6e';
+      ctx.strokeStyle = '#2b2245';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, o.w / 2, (HIGH_BOTTOM - HIGH_TOP) / 2, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(30,20,50,0.6)';
+      ctx.beginPath();
+      ctx.ellipse(cx - 14, cy - 8, 9, 5, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx + 16, cy + 4, 7, 4, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.shadowColor = '#ff4fd8';
+      ctx.shadowBlur = 10;
+      ctx.fillStyle = Math.sin(time * 6) > 0 ? '#ff7be6' : '#b03aa0';
+      for (let i = -1; i <= 1; i++) {
+        ctx.beginPath();
+        ctx.arc(cx + i * 22, HIGH_BOTTOM - 4, 4, 0, Math.PI * 2);
+        ctx.fill();
       }
       ctx.restore();
       continue;
@@ -399,8 +463,11 @@ function drawRobot() {
   const wheelR = 16;
   const wheelY = by - wheelR;
   const bodyW = 50;
-  const bodyH = 54;
-  const bodyBottom = wheelY - 12;
+  const duck = isDucking();
+  const bodyH = duck ? 30 : 54;
+  const neck = duck ? 4 : 12;
+  const helmetR = duck ? 26 : 32;
+  const bodyBottom = wheelY - neck;
   const bodyTop = bodyBottom - bodyH;
   const lean = boostLeft > 0 ? 0.12 : 0;
 
@@ -430,11 +497,11 @@ function drawRobot() {
 
   // מוט בין הגלגל לגוף
   ctx.fillStyle = '#777';
-  ctx.fillRect(cx - 4, bodyBottom - 2, 8, 14);
+  ctx.fillRect(cx - 4, bodyBottom - 2, 8, neck + 2);
 
   // ידיים
   const swing = robot.onGround ? Math.sin(time * 8) * 0.5 : -1.2;
-  const shoulderY = bodyTop + 24;
+  const shoulderY = bodyTop + bodyH * 0.45;
   ctx.strokeStyle = '#ffb347';
   ctx.lineWidth = 6;
   ctx.lineCap = 'round';
@@ -466,7 +533,7 @@ function drawRobot() {
   ctx.restore();
 
   // עין אחת
-  const eyeY = bodyTop + 20;
+  const eyeY = bodyTop + (duck ? 13 : 20);
   ctx.fillStyle = '#fff';
   ctx.beginPath();
   ctx.arc(cx + 2, eyeY, 12, 0, Math.PI * 2);
@@ -489,13 +556,13 @@ function drawRobot() {
   ctx.strokeStyle = 'rgba(200,240,255,0.9)';
   ctx.lineWidth = 3;
   ctx.beginPath();
-  ctx.arc(cx, bodyTop + 6, 32, Math.PI, 0);
+  ctx.arc(cx, bodyTop + 6, helmetR, Math.PI, 0);
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
   ctx.fillStyle = 'rgba(255,255,255,0.6)';
   ctx.beginPath();
-  ctx.ellipse(cx - 13, bodyTop - 12, 6, 3, -0.6, 0, Math.PI * 2);
+  ctx.ellipse(cx - helmetR * 0.4, bodyTop + 6 - helmetR * 0.56, 6, 3, -0.6, 0, Math.PI * 2);
   ctx.fill();
 
   ctx.restore();
@@ -564,6 +631,29 @@ function drawTouchButtons() {
   ctx.arc(rx, ry - 14, 16, Math.PI, 0);
   ctx.stroke();
   ctx.restore();
+
+  // כפתור התכופפות: חץ למטה (מחזיקים לחוץ)
+  ctx.save();
+  const pressed = duckPointers.size > 0;
+  ctx.fillStyle = pressed ? 'rgba(255,255,255,0.35)' : 'rgba(255,255,255,0.15)';
+  ctx.strokeStyle = 'rgba(255,255,255,0.6)';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.arc(duckBtn.x, duckBtn.y, duckBtn.r, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#fff';
+  ctx.beginPath();
+  ctx.moveTo(duckBtn.x, duckBtn.y + 27);
+  ctx.lineTo(duckBtn.x + 23, duckBtn.y - 5);
+  ctx.lineTo(duckBtn.x + 9, duckBtn.y - 5);
+  ctx.lineTo(duckBtn.x + 9, duckBtn.y - 25);
+  ctx.lineTo(duckBtn.x - 9, duckBtn.y - 25);
+  ctx.lineTo(duckBtn.x - 9, duckBtn.y - 5);
+  ctx.lineTo(duckBtn.x - 23, duckBtn.y - 5);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
 }
 
 function drawText() {
@@ -573,8 +663,8 @@ function drawText() {
   ctx.fillStyle = 'rgba(255,255,255,0.85)';
   ctx.font = 'bold 22px Arial';
   const hint = isTouch
-    ? 'חץ למעלה = קפיצה · רובוט = טורבו'
-    : 'רווח = קפיצה · חץ ימינה = טורבו';
+    ? 'חץ למעלה = קפיצה · חץ למטה = התכופפות · רובוט = טורבו'
+    : 'רווח = קפיצה · חץ למטה = התכופפות · חץ ימינה = טורבו';
   ctx.fillText(hint, W / 2, 40);
   if (boostLeft > 0) {
     ctx.fillStyle = '#ffb13b';
